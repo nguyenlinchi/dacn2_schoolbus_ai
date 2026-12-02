@@ -14,10 +14,8 @@ import 'package:mobile_app/features/home/presentation/widgets/parents/trip_timel
 import 'package:mobile_app/features/home/presentation/providers/parent_providers.dart';
 import 'package:mobile_app/features/students/presentation/pages/parent/link_child_page.dart';
 
-// =============================================================================
-// Trang chủ phụ huynh. File này chỉ ghép màn hình; logic ở trip_view_logic.dart,
+// File này chỉ ghép màn hình; logic ở trip_view_logic.dart,
 // các thành phần giao diện ở thư mục widgets/.
-// =============================================================================
 
 class ParentHomePage extends ConsumerWidget {
   const ParentHomePage({super.key});
@@ -129,10 +127,7 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-// =============================================================================
 // Nội dung chính: banner gradient + thẻ trạng thái + các mục bên dưới
-// =============================================================================
-
 class _HomeBody extends ConsumerStatefulWidget {
   const _HomeBody({
     required this.parentName,

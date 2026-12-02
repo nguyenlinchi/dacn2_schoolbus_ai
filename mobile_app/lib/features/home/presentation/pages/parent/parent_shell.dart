@@ -7,17 +7,15 @@ import 'package:mobile_app/features/alerts/presentation/pages/parent/parent_noti
 import 'package:mobile_app/features/alerts/presentation/pages/parent/absence_page.dart';
 import 'package:mobile_app/features/profile/presentation/pages/parent/parent_profile_page.dart';
 
-/// Tab đang mở lấy từ parentTabProvider (thay cho _currentIndex cục bộ),
-/// nhờ vậy các nút go(1), go(2)... ở Trang chủ mới chuyển được tab.
 class ParentShell extends ConsumerWidget {
   const ParentShell({super.key});
 
   static const List<Widget> _pages = [
     ParentHomePage(), // Tab 0: Trang chủ
     ParentTripTrackingPage(), // Tab 1: Theo dõi xe
-    ParentNotificationsPage(), // Tab 2: Thông báo
-    AbsencePage(), // Tab 3: Xin nghỉ học
-    ParentProfilePage(), // Tab 4: Hồ sơ cá nhân
+    ParentNotificationsPage(), 
+    AbsencePage(), 
+    ParentProfilePage(), 
   ];
 
   @override
