@@ -7,8 +7,10 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'face_embedding_helper.dart';
-import 'mobile_facenet_service.dart'; // 🟢 Import Service AI MobileFaceNet
+import '../../../../students/data/services/face_embedding_helper.dart';
+import '../../../../students/data/services/mobile_facenet_service.dart'; // 🟢 Import Service AI MobileFaceNet
+
+import 'package:mobile_app/core/offline/offline_store.dart';
 
 enum _NoticeType { success, warning, error, info }
 
@@ -133,6 +135,9 @@ class _FaceScanPageState extends State<FaceScanPage>
   }
   Future<void> _initCamera() async {
     try {
+      OfflineStore.roster(tripId: widget.tripId, name: 'face', fetch: _fetchFaceRoster)
+      .catchError((_) => <Map<String, dynamic>>[]);
+
       _cameras = await availableCameras();
       if (_cameras != null && _cameras!.isNotEmpty) {
         final camera = _cameras!.firstWhere(
@@ -217,6 +222,25 @@ class _FaceScanPageState extends State<FaceScanPage>
     });
   }
 
+  Future<dynamic> _fetchFaceRoster() async {
+    return await _supabase.from('attendance').select('''
+      attendance_id,
+      status,
+      students!inner (
+        student_id,
+        student_code,
+        full_name,
+        class_name,
+        avatar_url,
+        face_embeddings (
+          embedding_data,
+          is_active,
+          model_name
+        )
+      )
+    ''').eq('trip_id', widget.tripId);
+  }
+
   Future<void> _processMobileFaceNetMatching(String imagePath, Face face) async {
     try {
       // 🟢 1. Trích xuất Vector Embedding 192 chiều từ mô hình AI MobileFaceNet
@@ -231,26 +255,12 @@ class _FaceScanPageState extends State<FaceScanPage>
       }
 
       // 2. Truy vấn tất cả học sinh trong chuyến xe
-      final allStudentsInTrip = await _supabase
-          .from('attendance')
-          .select('''
-            attendance_id,
-            status,
-            students!inner (
-              student_id,
-              student_code,
-              full_name,
-              class_name,
-              avatar_url,
-              face_embeddings (
-                embedding_data,
-                is_active
-              )
-            )
-          ''')
-          .eq('trip_id', widget.tripId);
-
-      final List listData = allStudentsInTrip as List;
+      final List listData = await OfflineStore.roster(
+        tripId: widget.tripId,
+        name: 'face',
+        preferCache: true,          // có bản trong máy thì dùng luôn, quét nhanh
+        fetch: _fetchFaceRoster,
+      );
 
       if (!mounted || _scannedStudent != null) return;
       
@@ -272,32 +282,40 @@ class _FaceScanPageState extends State<FaceScanPage>
       for (var record in listData) {
         final studentData = record['students'] as Map<String, dynamic>;
         final String studentName = studentData['full_name'] ?? 'Học sinh';
-        final embeddingsList = studentData['face_embeddings'] as List<dynamic>?;
+        // Chỉ lấy vector đang hoạt động VÀ cùng mô hình (loại vector giả DEV-FAKE)
+        final embeddingsList = (studentData['face_embeddings'] as List<dynamic>?)
+            ?.where((e) =>
+                e['is_active'] != false &&
+                e['model_name'] == MobileFaceNetService.modelName)
+            .toList();
 
         if (embeddingsList != null && embeddingsList.isNotEmpty) {
-          final dbEmbeddingRaw = embeddingsList.first['embedding_data'];
-
-          if (dbEmbeddingRaw != null) {
+          // Phụ huynh đăng ký 3 góc mặt: so với cả 3, lấy điểm cao nhất
+          double similarity = -1.0;
+          for (final emb in embeddingsList) {
+            final raw = emb['embedding_data'];
+            if (raw == null) continue;
             try {
-              final List<double> dbEmbedding = FaceEmbeddingHelper.bytesToFloat32List(dbEmbeddingRaw);
-              
-              // Tính độ tương đồng Cosine
-              double similarity = FaceEmbeddingHelper.calculateCosineSimilarity(liveEmbedding, dbEmbedding);
-
-              final double percentScore = (similarity * 100).clamp(0.0, 100.0);
-              debugPrint('👤 Học sinh: $studentName | AI Similarity: ${similarity.toStringAsFixed(4)} (${percentScore.toStringAsFixed(1)}%)');
-
-              if (similarity > highestSimilarity) {
-                highestSimilarity = similarity;
-                bestMatch = {
-                  'attendance_id': record['attendance_id'],
-                  'status': record['status'],
-                  'student_data': studentData,
-                  'similarity': similarity,
-                };
-              }
+              final dbEmbedding = FaceEmbeddingHelper.bytesToFloat32List(raw);
+              final s = FaceEmbeddingHelper.calculateCosineSimilarity(liveEmbedding, dbEmbedding);
+              if (s > similarity) similarity = s;
             } catch (e) {
               debugPrint('❌ Lỗi giải mã vector của $studentName: $e');
+            }
+          }
+
+          if (similarity >= 0) {
+            final double percentScore = (similarity * 100).clamp(0.0, 100.0);
+            debugPrint('👤 Học sinh: $studentName | AI Similarity: ${similarity.toStringAsFixed(4)} (${percentScore.toStringAsFixed(1)}%)');
+
+            if (similarity > highestSimilarity) {
+              highestSimilarity = similarity;
+              bestMatch = {
+                'attendance_id': record['attendance_id'],
+                'status': record['status'],
+                'student_data': studentData,
+                'similarity': similarity,
+              };
             }
           }
         } else {
@@ -343,7 +361,7 @@ class _FaceScanPageState extends State<FaceScanPage>
             subtitle: blockMsg,
             percent: matchPercent,
           ));
-          await Future.delayed(const Duration(seconds: 3));
+          await Future.delayed(const Duration(seconds: 2));
           if (mounted) {
             setState(() => _isProcessingAI = false);
             _startLiveFaceDetection();
@@ -369,7 +387,7 @@ class _FaceScanPageState extends State<FaceScanPage>
               'similarity_score': highestSimilarity,
               'stop': widget.stopName,
               'mode': mode,
-              'check_in_time_raw': checkInTime.toIso8601String(),
+              'check_in_time': DateTime.now().toUtc().toIso8601String(),
             };
           });
           _showSuccessBottomSheet();
@@ -400,7 +418,7 @@ class _FaceScanPageState extends State<FaceScanPage>
   }
   void _showNotice(
     _ScanNotice n, {
-    Duration duration = const Duration(seconds: 3),
+    Duration duration = const Duration(seconds: 2),
   }) {
     if (!mounted) return;
     _noticeTimer?.cancel();
@@ -495,61 +513,73 @@ class _FaceScanPageState extends State<FaceScanPage>
   }
 
   Future<void> _fetchTripStats() async {
-    try {
-      final res = await _supabase
-          .from('attendance')
-          .select('status')
-          .eq('trip_id', widget.tripId);
+  try {
+    final res = await OfflineStore.roster(
+      tripId: widget.tripId,
+      name: 'face',
+      preferCache: true,
+      fetch: _fetchFaceRoster,
+    );
 
-      final total = res.length;
-      final boarded = res.where((e) => e['status'] == 'BOARDED').length;
-      final alighted = res.where((e) => e['status'] == 'ALIGHTED').length;
+    final total = res.length;
+    final boarded = res.where((e) => e['status'] == 'BOARDED').length;
+    final alighted = res.where((e) => e['status'] == 'ALIGHTED').length;
 
-      if (mounted) {
-        setState(() {
-          _totalCount = total;
-          _boardedCount = _isDropoff ? alighted : boarded + alighted;
-        });
-      }
-    } catch (e) {
-      debugPrint('Lỗi tải thống kê: $e');
-    }
-  }
-
-  Future<void> _confirmAndScanNext() async {
-    if (_scannedStudent == null) return;
-
-    try {
-      final String attendanceId = _scannedStudent!['attendance_id'];
-      final String checkInTimeRaw = _scannedStudent!['check_in_time_raw'];
-      final double confidenceScore = _scannedStudent!['similarity_score'] ?? 0.95;
-
-      final bool dropoff = _scannedStudent!['mode'] == 'DROPOFF';
-      final double conf = double.parse(
-        confidenceScore.clamp(0.0, 1.0).toStringAsFixed(4),
-      );
-
-      await _supabase.from('attendance').update({
-        'status': dropoff ? 'ALIGHTED' : 'BOARDED',
-        'detection_method': 'AI',
-        'ai_confidence': conf,
-        if (dropoff) 'check_out_time': checkInTimeRaw else 'check_in_time': checkInTimeRaw,
-        'recorded_by': _supabase.auth.currentUser?.id,
-      }).eq('attendance_id', attendanceId);
-
-      await _fetchTripStats();
-
+    if (mounted) {
       setState(() {
-        _scannedStudent = null;
-        _isScanning = true;
-        _isProcessingAI = false;
+        _totalCount = total;
+        _boardedCount = _isDropoff ? alighted : boarded + alighted;
       });
-
-      _startLiveFaceDetection();
-    } catch (e) {
-      debugPrint('Lỗi ghi nhận điểm danh: $e');
     }
+  } catch (e) {
+    debugPrint('Lỗi tải thống kê: $e');
   }
+}
+
+Future<void> _confirmAndScanNext() async {
+  if (_scannedStudent == null) return;
+
+  try {
+    final String attendanceId = _scannedStudent!['attendance_id'];
+    final String checkInTimeRaw = _scannedStudent!['check_in_time']; // đã sửa key
+    final double confidenceScore = _scannedStudent!['similarity_score'] ?? 0.95;
+
+    final bool dropoff = _scannedStudent!['mode'] == 'DROPOFF';
+    final double conf = double.parse(
+      confidenceScore.clamp(0.0, 1.0).toStringAsFixed(4),
+    );
+
+    final values = <String, dynamic>{
+      'status': dropoff ? 'ALIGHTED' : 'BOARDED',
+      'detection_method': 'AI',
+      'ai_confidence': conf,
+      if (dropoff) 'check_out_time': checkInTimeRaw else 'check_in_time': checkInTimeRaw,
+      'recorded_by': _supabase.auth.currentUser?.id,
+    };
+
+    // 1) Sửa ngay trong máy  2) Xếp hàng đợi  3) Có mạng thì đẩy luôn
+    await OfflineStore.patchWhere('roster_', 'attendance_id', attendanceId, values);
+    await SyncService.enqueueUpdate(
+      table: 'attendance',
+      values: values,
+      matchColumn: 'attendance_id',
+      matchValue: attendanceId,
+    );
+    SyncService.flush(); // không await
+
+    await _fetchTripStats();
+
+    setState(() {
+      _scannedStudent = null;
+      _isScanning = true;
+      _isProcessingAI = false;
+    });
+
+    _startLiveFaceDetection();
+  } catch (e) {
+    debugPrint('Lỗi ghi nhận điểm danh: $e');
+  }
+}
 
   Future<void> _stopLiveFaceDetection() async {
     if (_cameraController != null && 

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'register_face_page.dart';
 import 'emergency_alert_modal.dart';
 import 'trip_success_modal.dart';
+
+import 'package:mobile_app/features/trips/data/repositories/active_trip_query.dart';
+import 'package:mobile_app/core/offline/offline_store.dart';
 
 enum _ToastType { success, error, info }
 
@@ -35,6 +37,8 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
   String _routeName = 'Tuyến 05';
   String _licensePlate = '43B-123.45';
   String _tripType = 'Đón sáng';
+  String _tripStartTime = '--:--';
+  String _tripDistance = '-- km';
 
   // Mode điểm danh: 'PICKUP' (Lên xe tại nhà) | 'DROPOFF' (Xuống xe tại trường)
   String _directionMode = 'PICKUP';
@@ -192,11 +196,7 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
     setState(() => _isLoading = true);
     try {
       // Lấy chuyến xe đang chạy (IN_PROGRESS)
-      final tripRes = await _supabase
-          .from('trips')
-          .select('trip_id, status, trip_type, routes(route_name), buses(license_plate)')
-          .eq('status', 'IN_PROGRESS')
-          .maybeSingle();
+      final tripRes = await ActiveTripQuery.forCurrentTeacher(_supabase);
 
       if (tripRes == null) {
         debugPrint('Không tìm thấy chuyến xe nào đang hoạt động!');
@@ -214,15 +214,32 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
       final routeObj = tripRes['routes'] as Map<String, dynamic>?;
       final busObj = tripRes['buses'] as Map<String, dynamic>?;
 
-      _activeTripId = tripId;
+     _activeTripId = tripId;
       _routeName = routeObj?['route_name'] ?? 'Tuyến 05';
       _licensePlate = busObj?['license_plate'] ?? '43B-123.45';
       _tripType = tripRes['trip_type'] == 'MORNING' ? 'Đón sáng' : 'Trả chiều';
 
+      // Lấy giờ bắt đầu thực tế (hoặc giờ dự kiến nếu chưa lưu actual)
+      // Lấy giờ bắt đầu từ cột start_at của bảng trips
+      final rawStart = tripRes['start_at'];
+      if (rawStart != null) {
+        final dt = DateTime.parse(rawStart.toString()).toLocal();
+        _tripStartTime = '${dt.hour}:${dt.minute.toString().padLeft(2, '0')}';
+      }
+
+      // Nếu bảng routes có cột distance_km thì lấy, không thì để '-- km'
+      final rawDist = routeObj?['distance_km'];
+      if (rawDist != null) {
+        _tripDistance = '${rawDist.toString().replaceAll('.', ',')} km';
+      }
+
       // Truy vấn danh sách điểm danh học sinh
-      final response = await _supabase
-          .from('attendance')
-          .select('''
+      final response = await OfflineStore.roster(
+        tripId: tripId,
+        name: 'list',
+        fetch: () async => await _supabase
+            .from('attendance')
+            .select('''
             attendance_id,
             status,
             detection_method,
@@ -236,7 +253,8 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
               class_name
             )
           ''')
-          .eq('trip_id', tripId);
+            .eq('trip_id', tripId),
+      );
 
       final List loadedData = [];
 
@@ -315,29 +333,24 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
     final attendanceId = item['attendance_id'];
     final bool pickup = _directionMode == 'PICKUP';
     final String name = '${item['name']}';
-    final String now = DateTime.now().toIso8601String();
+    final now = DateTime.now().toUtc().toIso8601String();
 
     try {
-      final updated = await _supabase
-          .from('attendance')
-          .update({
-            'status': pickup ? 'BOARDED' : 'ALIGHTED',
-            'detection_method': 'MANUAL',
-            'ai_confidence': null, // bắt buộc null khi điểm danh tay
-            if (pickup) 'check_in_time': now else 'check_out_time': now,
-            'recorded_by': _supabase.auth.currentUser?.id,
-          })
-          .eq('attendance_id', attendanceId)
-          .select('attendance_id');
-
-      if (updated.isEmpty) {
-        _showToast(
-          type: _ToastType.error,
-          title: 'Không cập nhật được',
-          subtitle: 'Bạn không có quyền sửa dòng này hoặc trạng thái đã thay đổi',
-        );
-        return;
-      }
+      final values = <String, dynamic>{
+        'status': pickup ? 'BOARDED' : 'ALIGHTED',
+        'detection_method': 'MANUAL',
+        'ai_confidence': null, // bắt buộc null khi điểm danh tay
+        if (pickup) 'check_in_time': now else 'check_out_time': now,
+        'recorded_by': _supabase.auth.currentUser?.id,
+      };
+      await OfflineStore.patchWhere('roster_', 'attendance_id', attendanceId, values);
+      await SyncService.enqueueUpdate(
+        table: 'attendance',
+        values: values,
+        matchColumn: 'attendance_id',
+        matchValue: '$attendanceId',
+      );
+      SyncService.flush();
 
       await _fetchAttendanceData();
 
@@ -411,10 +424,30 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
     final nowTime = DateTime.now();
     final formattedEndTime = "${nowTime.hour}:${nowTime.minute.toString().padLeft(2, '0')}";
 
-    await _supabase
-        .from('trips')
-        .update({'status': 'COMPLETED'})
-        .eq('trip_id', _activeTripId!);
+    final skippedText = absentCount == 0
+        ? '0 điểm · đi đủ lộ trình'
+        : '$absentCount điểm (bé nghỉ phép)';
+
+    try {
+      // 1. Cập nhật trực tiếp lên Supabase trước để đảm bảo DB đổi sang COMPLETED ngay
+      await _supabase
+          .from('trips')
+          .update({'status': 'COMPLETED'})
+          .eq('trip_id', _activeTripId!);
+    } catch (_) {
+      // Nếu mất mạng thì mới đẩy vào hàng đợi offline
+      await SyncService.enqueueUpdate(
+        table: 'trips',
+        values: {'status': 'COMPLETED'},
+        matchColumn: 'trip_id',
+        matchValue: _activeTripId!,
+      );
+      await SyncService.flush();
+    }
+
+    // 2. Xóa sạch cache chuyến đang chạy ở máy
+    await OfflineStore.patchWhere('today_trips_', 'trip_id', _activeTripId, {'status': 'COMPLETED'});
+    await OfflineStore.removePrefix('active_trip_');
 
     if (mounted) {
       showGeneralDialog(
@@ -424,10 +457,17 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
           return TripSuccessModal(
             alightedCount: alightedCount,
             absentCount: absentCount,
+            startTime: _tripStartTime,
             endTime: formattedEndTime,
-            onGoHome: () {
-              Navigator.pop(context); // Đóng màn hình thành công
-              _fetchAttendanceData(); // Làm mới dữ liệu
+            distance: _tripDistance,
+            skippedStopsInfo: skippedText,
+            onGoHome: () async {
+              Navigator.pop(context); // Đóng modal
+              setState(() {
+                _activeTripId = null; // Reset trạng thái chuyến về null ngay lập tức
+                _attendanceList = [];
+              });
+              await _fetchAttendanceData(); // Tải lại từ DB để xác nhận
             },
           );
         },
@@ -477,6 +517,10 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_isLoading && _activeTripId == null) {
+      return _buildNotStartedView();
+    }
+
     final filteredList = _attendanceList.where((item) {
       final status = item['raw_status'];
       if (_selectedFilterIndex == 1) return status == 'BOARDED' || status == 'ALIGHTED';
@@ -632,6 +676,97 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
     );
   }
 
+  Widget _buildNotStartedView() {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F8FF),
+      body: Column(
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.only(
+              bottomLeft: Radius.circular(28),
+              bottomRight: Radius.circular(28),
+            ),
+            child: Container(
+              width: double.infinity,
+              height: 130,
+              color: primaryColor,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              alignment: Alignment.bottomLeft,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Điểm danh học sinh',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Khi nhà trường đã phân công chuyến cho bạn, vào tab Chuyến xe và bấm "Bắt đầu chuyến" để hiển thị danh sách điểm danh.',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.9),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _fetchAttendanceData,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                children: [
+                  const SizedBox(height: 90),
+                  Center(
+                    child: Container(
+                      width: 84,
+                      height: 84,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDBEAFE),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.directions_bus_rounded,
+                        size: 42,
+                        color: Color(0xFF2563EB),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Chuyến xe chưa bắt đầu',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Vào tab Chuyến xe và bấm "Bắt đầu chuyến" để hiển thị danh sách điểm danh.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
   Widget _buildHeaderWithBubbles() {
     return ClipRRect(
       borderRadius: const BorderRadius.only(
@@ -832,32 +967,6 @@ class _TeacherAttendancePageState extends State<TeacherAttendancePage> {
                 ),
               ],
             ),
-          ),
-
-          // =========================================================
-          // NÚT ĐĂNG KÝ KHUÔN MẶT AI (THÊM VÀO ĐÂY)
-          // =========================================================
-          IconButton(
-            icon: const Icon(Icons.face_retouching_natural, color: Color(0xFF1E52E8), size: 22),
-            tooltip: 'Đăng ký khuôn mặt',
-            constraints: const BoxConstraints(),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            onPressed: () async {
-              final bool? isSuccess = await Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => RegisterFacePage(
-                    studentId: student['student_id'],
-                    studentName: student['name'],
-                  ),
-                ),
-              );
-
-              // Sau khi đăng ký xong -> Làm mới danh sách
-              if (isSuccess == true && mounted) {
-                _fetchAttendanceData();
-              }
-            },
           ),
 
           const SizedBox(width: 4),

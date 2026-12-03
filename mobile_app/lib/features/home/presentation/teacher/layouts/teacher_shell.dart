@@ -12,10 +12,15 @@ import 'package:mobile_app/features/alerts/presentation/pages/teacher/teacher_al
 import 'package:mobile_app/features/profile/presentation/pages/teacher/teacher_profile_page.dart';
 
 import 'package:mobile_app/features/attendance/presentation/pages/teacher/face_scan_page.dart';
+import 'package:mobile_app/features/trips/data/repositories/active_trip_query.dart';
+
+import 'package:mobile_app/features/trips/data/repositories/active_trip_query.dart';
+
 
 class TeacherShell extends StatefulWidget {
   final AppUser user;
 
+  
   const TeacherShell({
     super.key,
     required this.user,
@@ -32,6 +37,7 @@ class _TeacherShellState extends State<TeacherShell> {
   // Biến phát tín hiệu reload dữ liệu cho màn hình Điểm danh
   final ValueNotifier<bool> _attendanceReloadNotifier = ValueNotifier<bool>(false);
   final ValueNotifier<String> _directionNotifier = ValueNotifier<String>('PICKUP');
+  final ValueNotifier<int> _homeReloadNotifier = ValueNotifier<int>(0);
 
   late final List<Widget> _pages;
 
@@ -40,7 +46,13 @@ class _TeacherShellState extends State<TeacherShell> {
     super.initState();
 
     _pages = [
-      TeacherHomePage(user: widget.user),
+      TeacherHomePage(
+        user: widget.user,
+        refreshNotifier: _homeReloadNotifier,
+        // Bấm "Bắt đầu chuyến" xong thì báo tab Điểm danh nạp lại danh sách
+        onTripStarted: () =>
+            _attendanceReloadNotifier.value = !_attendanceReloadNotifier.value,
+      ),
       const TeacherRoutePage(),
       TeacherAttendancePage(
         reloadNotifier: _attendanceReloadNotifier,
@@ -55,6 +67,7 @@ class _TeacherShellState extends State<TeacherShell> {
   void dispose() {
     _attendanceReloadNotifier.dispose();
     _directionNotifier.dispose();
+    _homeReloadNotifier.dispose();
     super.dispose();
   }
 
@@ -64,22 +77,24 @@ class _TeacherShellState extends State<TeacherShell> {
     setState(() {
       _currentIndex = index;
     });
+
+    // Quay về tab Chuyến xe thì tải lại (vd: sau khi chốt chuyến)
+    if (index == 0) _homeReloadNotifier.value++;
   }
 
   // 📷 TRUY VẤN TRIP_ID ĐANG CHẠY VÀ MỞ MÀN HÌNH QUÉT CAMERA
   Future<void> _openCameraScan() async {
     try {
-      final tripRes = await _supabase
-          .from('trips')
-          .select('trip_id, routes(route_name)')
-          .eq('status', 'IN_PROGRESS')
-          .maybeSingle();
+      final tripRes = await ActiveTripQuery.forCurrentTeacher(
+        _supabase,
+        columns: 'trip_id, routes(route_name)',
+      );
 
       if (tripRes == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Không tìm thấy chuyến xe nào đang hoạt động!'),
+              content: Text('Chưa có chuyến đang chạy. Hãy bấm "Bắt đầu chuyến" ở tab Chuyến xe.'),
               backgroundColor: Colors.orange,
             ),
           );
@@ -87,7 +102,6 @@ class _TeacherShellState extends State<TeacherShell> {
         return;
       }
 
-      
       final String activeTripId = tripRes['trip_id'];
       final routeData = tripRes['routes'] as Map<String, dynamic>?;
       final String routeName = routeData?['route_name'] ?? 'Tuyến 05';
@@ -131,7 +145,7 @@ class _TeacherShellState extends State<TeacherShell> {
       ),
 
       floatingActionButton: Padding(
-        padding: const EdgeInsets.only(bottom: 6.0, right: 2.0),
+        padding: const EdgeInsets.only(bottom: 45.0, right: 2.5),
         child: Container(
           width: 56,
           height: 56,
@@ -139,26 +153,26 @@ class _TeacherShellState extends State<TeacherShell> {
             borderRadius: BorderRadius.circular(18),
             gradient: const LinearGradient(
               colors: [
-                Color(0xFF60A5FA),
-                Color(0xFF2563EB),
-                Color(0xFF1D4ED8),
+                Color(0xFFFDE047), // Vàng sáng phần trên
+                Color(0xFFFACC15), // Vàng thân xe buýt chủ đạo
+                Color(0xFFEAB308), // Vàng đậm tạo khối
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
             border: Border.all(
-              color: Colors.white.withOpacity(0.85),
+              color: Colors.white.withOpacity(0.9),
               width: 2.5,
             ),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF2563EB).withOpacity(0.38),
+                color: const Color(0xFFEAB308).withOpacity(0.42),
                 blurRadius: 14,
                 spreadRadius: 1,
                 offset: const Offset(0, 5),
               ),
               BoxShadow(
-                color: Colors.black.withOpacity(0.08),
+                color: Colors.black.withOpacity(0.1),
                 blurRadius: 4,
                 offset: const Offset(0, 2),
               ),
@@ -170,12 +184,12 @@ class _TeacherShellState extends State<TeacherShell> {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: _openCameraScan,
-              splashColor: Colors.white.withOpacity(0.3),
-              highlightColor: Colors.white.withOpacity(0.1),
+              splashColor: Colors.white.withOpacity(0.4),
+              highlightColor: Colors.white.withOpacity(0.15),
               child: const Center(
                 child: Icon(
                   Icons.camera_alt_rounded,
-                  color: Colors.white,
+                  color: Color(0xFF0F172A), // Xanh đen đậm (giống sọc & bánh xe) giúp icon rõ nét
                   size: 26,
                 ),
               ),
