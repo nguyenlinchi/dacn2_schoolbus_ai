@@ -229,7 +229,7 @@ class _AbsencePageState extends ConsumerState<AbsencePage> {
                 ),
                 const SizedBox(height: 14),
 
-                // Buổi nghỉ (Buổi sáng, Buổi chiều, Cả ngày)
+                // Buổi nghỉ (sáng, chiều, Cả ngày)
                 const Text('Buổi nghỉ', style: TextStyle(color: Color(0xFF52628A), fontSize: 13, fontWeight: FontWeight.w600, fontFamily: 'Be Vietnam Pro')),
                 const SizedBox(height: 8),
                 Row(
@@ -243,7 +243,7 @@ class _AbsencePageState extends ConsumerState<AbsencePage> {
                 ),
                 const SizedBox(height: 14),
 
-                // Lý do
+                
                 const Text('Lý do', style: TextStyle(color: Color(0xFF52628A), fontSize: 13, fontWeight: FontWeight.w600, fontFamily: 'Be Vietnam Pro')),
                 const SizedBox(height: 6),
                 TextField(
@@ -267,7 +267,7 @@ class _AbsencePageState extends ConsumerState<AbsencePage> {
                 ),
                 const SizedBox(height: 14),
 
-                // Ghi chú chú thích
+                // Ghi chú 
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -286,7 +286,7 @@ class _AbsencePageState extends ConsumerState<AbsencePage> {
                 ),
                 const SizedBox(height: 16),
 
-                // Nút Gửi đơn xin nghỉ
+                // Nút Gửi đơn 
                 SizedBox(
                   width: double.infinity,
                   height: 50,
@@ -310,7 +310,7 @@ class _AbsencePageState extends ConsumerState<AbsencePage> {
                 ),
                 const SizedBox(height: 20),
 
-                // Lịch sử đơn xin nghỉ (bảng absences trong DB)
+                // Lịch sử đơn (bảng absences)
                 const Text(
                   'Đơn đã gửi',
                   style: TextStyle(color: Color(0xFF52628A), fontSize: 13, fontWeight: FontWeight.w700, fontFamily: 'Be Vietnam Pro'),

@@ -57,7 +57,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
   void _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
-  // ---------------------------------------------------------- Thông báo đẩy
+  // ---- Thông báo đẩy
   Future<void> _setPush(bool value) async {
     setState(() => _pushOverride = value);
     try {
@@ -70,7 +70,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
     }
   }
 
-  // ------------------------------------------------- Âm báo cảnh báo khẩn
+  //----Âm báo cảnh báo khẩn
   Future<void> _setEmergencySound(bool value) async {
     if (!value) {
       final ok = await showDialog<bool>(
@@ -96,7 +96,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
     await ref.read(emergencySoundProvider.notifier).set(value);
   }
 
-  // ----------------------------------------------------------------- Ngôn ngữ
+  // ---- Ngôn ngữ
   void _showLanguage() {
     showModalBottomSheet<void>(
       context: context,
@@ -120,7 +120,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
     );
   }
 
-  // ---------------------------------------------------------------- Đăng xuất
+  // ----Đăng xuất
   Future<void> _logout() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -139,7 +139,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
     );
     if (ok != true) return;
 
-    // Xóa trạng thái của phiên cũ để tài khoản đăng nhập sau không thấy dữ liệu cũ
+    // Xóa status của phiên cũ để tài khoản login sau không thấy dữ liệu cũ
     ref.invalidate(selectedChildIdProvider);
     ref.invalidate(parentTabProvider);
     ref.invalidate(childrenProvider);
@@ -289,7 +289,7 @@ class _ParentProfilePageState extends ConsumerState<ParentProfilePage> {
                   ),
                   const SizedBox(height: 16),
 
-                  // ---------------- Danh sách con + trạng thái khuôn mặt
+                  //  Danh sách con + trạng thái khuôn mặt
                   childrenAsync.when(
                     loading: () => const Padding(
                       padding: EdgeInsets.all(16),
