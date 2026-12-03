@@ -51,8 +51,7 @@ class _ParentNotificationsPageState extends ConsumerState<ParentNotificationsPag
     }
   }
 
-  /// Bấm vào thông báo: đánh dấu đã đọc, rồi chuyển tới màn hình liên quan
-  /// (dùng các khóa ngoại related_student_id / related_trip_id của bảng notifications).
+  /// Bấm vào thông báo: đánh dấu đã đọc, rồi chuyển tới màn hình liên quan(dùng các khóa ngoại related_student_id / related_trip_id của bảng notifications).
   Future<void> _onTap(AppNotification n) async {
     if (!n.isRead) {
       try {

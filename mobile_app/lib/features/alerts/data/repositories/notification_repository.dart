@@ -24,8 +24,7 @@ class NotificationRepository {
         .toList();
   }
 
-  /// Theo dõi realtime: có thông báo mới / đổi trạng thái đã đọc là danh sách tự cập nhật.
-  /// (Cần bảng notifications nằm trong publication supabase_realtime - xem 013_notifications.sql)
+  /// Theo dõi realtime: có thông báo mới / đổi trạng thái đã đọc là danh sách tự cập nhật.(Cần bảng notifications nằm trong publication supabase_realtime - xem 013_notifications.sql)
   Stream<List<AppNotification>> watchNotifications(String userId) {
     return _client
         .from('notifications')
@@ -49,7 +48,7 @@ class NotificationRepository {
         .eq('is_read', false);
   }
 
-  /// Đánh dấu tất cả thông báo của user là đã đọc
+  /// Đánh dấu all thông báo của user là đã đọc
   Future<void> markAllAsRead(String userId) async {
     await _client
         .from('notifications')

@@ -1,5 +1,4 @@
-/// Một dòng trong bảng `absences` (mỗi ngày/buổi một dòng).
-/// Dữ liệu lấy từ RPC get_child_absences.
+/// Một dòng trong bảng `absences` (mỗi ngày/buổi một dòng).Dữ liệu lấy từ RPC get_child_absences.
 class AbsenceRequestModel {
   final String id;
   final DateTime absenceDate;
