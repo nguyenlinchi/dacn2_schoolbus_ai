@@ -8,7 +8,7 @@ abstract class ParentRepository {
     required String relationship,
   });
 
-    ///New  /// Phụ huynh tự đăng ký con, nhà trường sẽ duyệt.
+  /// Phụ huynh tự đăng ký con, nhà trường sẽ duyệt.
   Future<void> registerChild({
     required String fullName,
     required DateTime dateOfBirth,
