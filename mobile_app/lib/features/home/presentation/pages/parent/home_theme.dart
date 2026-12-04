@@ -25,7 +25,7 @@ class HomeColors {
   static const grey = Color(0xFFB3C2E0);
 }
 
-/// Kiểu chữ (font Be Vietnam Pro; chưa khai báo font thì Flutter dùng font mặc định).
+/// Kiểu chữ chung (font Be Vietnam Pro; chưa khai báo font thì Flutter dùng font mặc định).
 TextStyle homeText(double size, FontWeight weight, Color color, {double? height}) =>
     TextStyle(
       fontFamily: 'Be Vietnam Pro',

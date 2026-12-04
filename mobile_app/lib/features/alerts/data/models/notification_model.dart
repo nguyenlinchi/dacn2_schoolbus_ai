@@ -1,5 +1,6 @@
 /// Loại thông báo dùng để lọc + chọn icon/màu.
-/// QUY ƯỚC: nơi TẠO thông báo phải ghi cột notification_type là một trong: ATTENDANCE (lên/xuống xe), TRIP (xe sắp tới...), ALERT (cảnh báo), ABSENCE (đơn nghỉ), GENERAL
+/// QUY ƯỚC: nơi TẠO thông báo phải ghi cột notification_type là một trong:
+///   ATTENDANCE (lên/xuống xe), TRIP (xe sắp tới...), ALERT (cảnh báo), ABSENCE (đơn nghỉ), GENERAL
 enum NotificationKind { attendance, trip, alert, absence, general }
 
 class AppNotification {

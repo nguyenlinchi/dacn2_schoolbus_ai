@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:mobile_app/features/home/presentation/providers/parent_providers.dart';
 import 'package:mobile_app/features/alerts/data/models/absence_request_model.dart';
+import 'package:mobile_app/features/home/presentation/providers/parent_providers.dart';
 
 class AbsencePage extends ConsumerStatefulWidget {
   const AbsencePage({super.key});
