@@ -1,20 +1,25 @@
+
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../data/models/parent_models.dart';
 import '../../domain/repositories/parent_repository.dart';
 import 'package:mobile_app/features/alerts/data/models/absence_request_model.dart';
 
 class ParentRepositoryImpl implements ParentRepository {
   ParentRepositoryImpl(this._db);
+
   final SupabaseClient _db;
 
-    @override
+  @override
   Future<List<ChildInfo>> getMyChildren() async {
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw AuthException('Chưa đăng nhập');
 
     final rows = await _db.rpc('get_my_children');
+
     return (rows as List).map((e) {
       final m = e as Map<String, dynamic>;
+
       return ChildInfo(
         studentId: m['student_id'] as String,
         studentCode: m['student_code'] as String?,
@@ -23,7 +28,8 @@ class ParentRepositoryImpl implements ParentRepository {
         avatarUrl: m['avatar_url'] as String?,
         relationship: m['relationship'] as String,
         verificationStatus: m['verification_status'] as String,
-        notificationsEnabled: (m['can_receive_notifications'] as bool?) ?? true,
+        notificationsEnabled:
+            (m['can_receive_notifications'] as bool?) ?? true,
       );
     }).toList();
   }
@@ -39,7 +45,7 @@ class ParentRepositoryImpl implements ParentRepository {
     });
   }
 
-    @override
+  @override
   Future<void> registerChild({
     required String fullName,
     required DateTime dateOfBirth,
@@ -48,19 +54,26 @@ class ParentRepositoryImpl implements ParentRepository {
     required String relationship,
   }) async {
     String two(int n) => n.toString().padLeft(2, '0');
+
     await _db.rpc('submit_child_registration', params: {
       'p_full_name': fullName.trim(),
       'p_date_of_birth':
           '${dateOfBirth.year.toString().padLeft(4, '0')}-${two(dateOfBirth.month)}-${two(dateOfBirth.day)}',
       'p_gender': gender,
       'p_class_name':
-          (className == null || className.trim().isEmpty) ? null : className.trim(),
+          (className == null || className.trim().isEmpty)
+              ? null
+              : className.trim(),
       'p_relationship': relationship,
     });
   }
+
   Future<List<TodayTrip>> _fetchToday(String studentId) async {
-    final rows =
-        await _db.rpc('get_child_today', params: {'p_student_id': studentId});
+    final rows = await _db.rpc(
+      'get_child_today',
+      params: {'p_student_id': studentId},
+    );
+
     return (rows as List)
         .map((e) => TodayTrip.fromMap(e as Map<String, dynamic>))
         .toList();
@@ -69,6 +82,7 @@ class ParentRepositoryImpl implements ParentRepository {
   @override
   Stream<List<TodayTrip>> watchChildToday(String studentId) async* {
     var hasData = false;
+
     while (true) {
       try {
         yield await _fetchToday(studentId);
@@ -76,6 +90,7 @@ class ParentRepositoryImpl implements ParentRepository {
       } catch (_) {
         if (!hasData) rethrow;
       }
+
       await Future<void>.delayed(const Duration(seconds: 10));
     }
   }
@@ -96,11 +111,15 @@ class ParentRepositoryImpl implements ParentRepository {
   @override
   Future<ParentProfile> getMyProfile() async {
     final uid = _db.auth.currentUser!.id;
+
     final row = await _db
         .from('users')
-        .select('user_id, full_name, email, phone, avatar_url, parents(address, occupation)')
+        .select(
+          'user_id, full_name, email, phone, avatar_url, parents(address, occupation)',
+        )
         .eq('user_id', uid)
         .single();
+
     return ParentProfile.fromMap(row);
   }
 
@@ -121,11 +140,16 @@ class ParentRepositoryImpl implements ParentRepository {
 
   @override
   Future<FaceConsent> getFaceConsent(String studentId) async {
-    final rows =
-        await _db.rpc('get_face_consent', params: {'p_student_id': studentId});
+    final rows = await _db.rpc(
+      'get_face_consent',
+      params: {'p_student_id': studentId},
+    );
+
     final list = rows as List;
+
     return FaceConsent.fromMap(
-        list.isEmpty ? null : list.first as Map<String, dynamic>);
+      list.isEmpty ? null : list.first as Map<String, dynamic>,
+    );
   }
 
   @override
@@ -148,21 +172,33 @@ class ParentRepositoryImpl implements ParentRepository {
     final email = _db.auth.currentUser?.email;
     if (email == null) throw AuthException('Chưa đăng nhập');
 
-    await _db.auth.signInWithPassword(email: email, password: currentPassword);
-    await _db.auth.updateUser(UserAttributes(password: newPassword));
+    await _db.auth.signInWithPassword(
+      email: email,
+      password: currentPassword,
+    );
+
+    await _db.auth.updateUser(
+      UserAttributes(password: newPassword),
+    );
 
     try {
       await _db.auth.signOut(scope: SignOutScope.others);
     } catch (_) {}
   }
 
-  // ----------------------------------------------------------- Xin nghỉ học
-  // Dùng bảng `absences` có sẵn của nhóm, qua RPC (RPC tự kiểm tra quyền phụ huynh).
+  // -----------------------------------------------------------
+  // Xin nghỉ học
+  // Dùng bảng absences qua RPC.
 
   @override
-  Future<List<AbsenceRequestModel>> getAbsenceRequests(String studentId) async {
-    final rows =
-        await _db.rpc('get_child_absences', params: {'p_student_id': studentId});
+  Future<List<AbsenceRequestModel>> getAbsenceRequests(
+    String studentId,
+  ) async {
+    final rows = await _db.rpc(
+      'get_child_absences',
+      params: {'p_student_id': studentId},
+    );
+
     return (rows as List)
         .map((e) => AbsenceRequestModel.fromMap(e as Map<String, dynamic>))
         .toList();
@@ -181,8 +217,9 @@ class ParentRepositoryImpl implements ParentRepository {
     required String reason,
     required String tripType,
   }) async {
-    // Giao diện dùng BOTH, DB dùng FULL
+    // Giao diện dùng BOTH, DB dùng FULL.
     final session = tripType == 'BOTH' ? 'FULL' : tripType;
+
     final res = await _db.rpc('submit_absence', params: {
       'p_student_id': studentId,
       'p_from': _ymd(startDate),
@@ -190,29 +227,42 @@ class ParentRepositoryImpl implements ParentRepository {
       'p_session': session,
       'p_reason': reason.trim(),
     });
+
     return (res as num).toInt();
   }
 
-  // ------------------------------------------------- Hồ sơ con / cài đặt
+  // -----------------------------------------------------------
+  // Hồ sơ con / cài đặt
 
   @override
   Future<ChildProfileInfo> getChildProfileInfo(String studentId) async {
-    final rows = await _db
-        .rpc('get_child_profile_info', params: {'p_student_id': studentId});
+    final rows = await _db.rpc(
+      'get_child_profile_info',
+      params: {'p_student_id': studentId},
+    );
+
     final list = rows as List;
-    final Map<String, dynamic> mapData = list.isEmpty 
-        ? {} 
+
+    final Map<String, dynamic> mapData = list.isEmpty
+        ? {}
         : (list.first as Map).cast<String, dynamic>();
+
     return ChildProfileInfo.fromMap(mapData);
   }
 
   @override
   Future<void> setNotificationsEnabled(bool enabled) async {
-    await _db.rpc('set_notifications_enabled', params: {'p_enabled': enabled});
+    await _db.rpc(
+      'set_notifications_enabled',
+      params: {'p_enabled': enabled},
+    );
   }
 
   @override
   Future<void> cancelLinkRequest(String studentId) async {
-    await _db.rpc('cancel_link_request', params: {'p_student_id': studentId});
+    await _db.rpc(
+      'cancel_link_request',
+      params: {'p_student_id': studentId},
+    );
   }
 }
