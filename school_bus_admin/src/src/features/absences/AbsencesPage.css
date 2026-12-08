@@ -1,6 +1,6 @@
 .leave-page {
   padding: 24px;
-  background: #f8fafc;
+  background: #eff0f1;
   min-height: 100vh;
   font-family: inherit;
   color: #1e293b;
@@ -13,7 +13,7 @@
 }
 
 .leave-header p {
-  color: #64748b;
+  color: #2d7be7;
   font-size: 14px;
   margin: 0;
 }
@@ -27,14 +27,14 @@
 }
 
 .leave-stat-card {
-  background: white;
+  background: rgb(173, 89, 89);
   padding: 16px 20px;
   border-radius: 12px;
   display: flex;
   align-items: center;
   gap: 16px;
   box-shadow: 0 1px 3px rgba(0,0,0,0.05);
-  border: 1px solid #e2e8f0;
+  border: 1px solid #e5e6e7;
 }
 
 .leave-stat-icon {
@@ -58,7 +58,7 @@
 
 .leave-stat-card strong {
   font-size: 20px;
-  color: #0f172a;
+  color: #2a2c31;
 }
 
 .leave-stat-card small {
