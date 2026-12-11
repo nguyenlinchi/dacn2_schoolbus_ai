@@ -72,7 +72,7 @@ class _DriverTripHistoryPageState extends State<DriverTripHistoryPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F7FC),
+      backgroundColor: const Color.fromARGB(255, 149, 184, 243),
       body: FutureBuilder<List<HistoryRow>>(
         future: _historyFuture,
         builder: (context, snapshot) {
@@ -120,7 +120,7 @@ class _DriverTripHistoryPageState extends State<DriverTripHistoryPage> {
                                 Text(
                                   'Danh sách các chuyến đã hoàn thành',
                                   style: TextStyle(
-                                    color: Colors.white70,
+                                    color: Color.fromARGB(179, 223, 189, 189),
                                     fontSize: 13.5,
                                   ),
                                 ),
@@ -199,12 +199,12 @@ class _DriverTripHistoryPageState extends State<DriverTripHistoryPage> {
                             child: const Icon(
                               Icons.history_toggle_off_rounded,
                               size: 42,
-                              color: Color(0xFF1D4ED8),
+                              color: Color.fromARGB(255, 71, 113, 230),
                             ),
                           ),
                           const SizedBox(height: 14),
                           const Text(
-                            'Chưa có chuyến xe nào hoàn thành',
+                            'Chưa có chuyến xe nào hoàn thành cả',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 16,
@@ -213,7 +213,7 @@ class _DriverTripHistoryPageState extends State<DriverTripHistoryPage> {
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Các chuyến hoàn thành sẽ tự động lưu tại đây',
+                            'Các chuyến hoàn thành tự động lưu tại đây',
                             style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
                           ),
                         ],
@@ -245,7 +245,7 @@ class _DriverTripHistoryPageState extends State<DriverTripHistoryPage> {
                             border: Border.all(color: const Color(0xFFDCE6F7)),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFF1E3A8A).withValues(alpha: 0.05),
+                                color: const Color.fromARGB(255, 76, 116, 228).withValues(alpha: 0.05),
                                 blurRadius: 14,
                                 offset: const Offset(0, 4),
                               ),
