@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class DriverProfilePage extends StatefulWidget {
@@ -10,7 +13,9 @@ class DriverProfilePage extends StatefulWidget {
 
 class _DriverProfilePageState extends State<DriverProfilePage> {
   final _supabase = Supabase.instance.client;
-  late Future _profileFuture;
+  final _picker = ImagePicker();
+  late Future> _profileFuture;
+  bool _isUploadingAvatar = false;
 
   @override
   void initState() {
@@ -18,33 +23,141 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
     _profileFuture = _loadProfile();
   }
 
-  Future _loadProfile() async {
+  Future> _loadProfile() async {
     final user = _supabase.auth.currentUser;
     if (user == null) return {};
 
-    final userData = await _supabase
-        .from('users')
-        .select()
-        .eq('user_id', user.id)
-        .single();
+    final results = await Future.wait([
+      _supabase.from('users').select().eq('user_id', user.id).single(),
+      _supabase
+          .from('drivers')
+          .select('driver_code, license_number, license_expiry')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+    ]);
 
-    final driverData = await _supabase
-        .from('drivers')
-        .select('driver_code, license_number, license_expiry')
-        .eq('user_id', user.id)
-        .maybeSingle();
+    final userData = results[0] as Map<String, dynamic>;
+    final driverData = results[1] as Map<String, dynamic>?;
 
     return {
       ...userData,
       'email': userData['email'] ?? user.email ?? '',
-      'driver': driverData ?? {},
+      'driver': driverData ?? <String, dynamic>{},
     };
   }
 
-  void _refreshProfile() {
+  Future<void> _refreshProfile() async {
+    final future = _loadProfile();
     setState(() {
-      _profileFuture = _loadProfile();
+      _profileFuture = future;
     });
+    await future;
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || _isUploadingAvatar) return;
+
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+      maxWidth: 1024,
+    );
+    if (picked == null) return;
+
+    setState(() => _isUploadingAvatar = true);
+    try {
+      final file = File(picked.path);
+      final ext = picked.path.split('.').last.toLowerCase();
+      final storagePath = '$userId/avatar_${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+      await _supabase.storage.from('avatars').upload(
+            storagePath,
+            file,
+            fileOptions: const FileOptions(upsert: true),
+          );
+
+      final publicUrl = _supabase.storage.from('avatars').getPublicUrl(storagePath);
+
+      await _supabase
+          .from('users')
+          .update({'avatar_url': publicUrl})
+          .eq('user_id', userId);
+
+      await _refreshProfile();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: Color(0xFF16A34A),
+            content: Text('Đã cập nhật ảnh đại diện!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFDC2626),
+            content: Text('Không thể tải ảnh lên: $e'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isUploadingAvatar = false);
+      }
+    }
+  }
+
+  String _formatDate(String? rawDate) {
+    if (rawDate == null || rawDate.isEmpty || rawDate == '--') return '--';
+    final parsed = DateTime.tryParse(rawDate);
+    if (parsed == null) return rawDate;
+    return '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+  }
+
+  ({String label, Color bg, Color fg}) _licenseBadge(String? rawDate) {
+    if (rawDate == null || rawDate.isEmpty || rawDate == '--') {
+      return (
+        label: 'Chưa rõ hạn',
+        bg: const Color(0xFFF1F5F9),
+        fg: const Color(0xFF475569),
+      );
+    }
+    final parsed = DateTime.tryParse(rawDate);
+    if (parsed == null) {
+      return (
+        label: 'Hợp lệ',
+        bg: const Color(0xFFDCFCE7),
+        fg: const Color(0xFF15803D),
+      );
+    }
+
+    final daysLeft = parsed.difference(DateTime.now()).inDays;
+    if (daysLeft < 0) {
+      return (
+        label: 'Đã hết hạn',
+        bg: const Color(0xFFFEE2E2),
+        fg: const Color(0xFFB91C1C),
+      );
+    }
+    if (daysLeft <= 30) {
+      return (
+        label: 'Sắp hết hạn ($daysLeft ngày)',
+        bg: const Color(0xFFFEF9C3),
+        fg: const Color(0xFFA16207),
+      );
+    }
+    return (
+      label: 'Còn hiệu lực',
+      bg: const Color(0xFFDCFCE7),
+      fg: const Color(0xFF15803D),
+    );
+  }
+
+  bool _isValidPhone(String phone) {
+    final cleaned = phone.replaceAll(RegExp(r'[\s\-\.]'), '');
+    return RegExp(r'^(\+84|0)[0-9]{8,10}$').hasMatch(cleaned);
   }
 
   Future<void> _showEditProfileSheet(Map<String, dynamic> currentProfile) async {
@@ -107,6 +220,7 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
                 keyboardType: TextInputType.phone,
                 decoration: InputDecoration(
                   labelText: 'Số điện thoại',
+                  hintText: 'Ví dụ: 0901234567',
                   prefixIcon: const Icon(Icons.phone_outlined),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                 ),
@@ -141,18 +255,27 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
                       : () async {
                           final userId = _supabase.auth.currentUser?.id;
                           if (userId == null) return;
-                          if (nameCtrl.text.trim().isEmpty) {
+                          final fullName = nameCtrl.text.trim();
+                          final newPhone = phoneCtrl.text.trim();
+
+                          if (fullName.isEmpty) {
                             setModalState(() => errorMessage = 'Vui lòng nhập họ và tên.');
                             return;
                           }
+                          if (newPhone.isNotEmpty && !_isValidPhone(newPhone)) {
+                            setModalState(
+                              () => errorMessage = 'Số điện thoại không đúng định dạng.',
+                            );
+                            return;
+                          }
+
                           setModalState(() {
                             isSaving = true;
                             errorMessage = null;
                           });
                           try {
-                            final newPhone = phoneCtrl.text.trim();
                             await _supabase.from('users').update({
-                              'full_name': nameCtrl.text.trim(),
+                              'full_name': fullName,
                               'phone': newPhone.isEmpty ? null : newPhone,
                             }).eq('user_id', userId);
                             if (ctx.mounted) Navigator.pop(ctx, true);
@@ -191,8 +314,11 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
       ),
     );
 
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+
     if (updated == true) {
-      _refreshProfile();
+      await _refreshProfile();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -234,7 +360,7 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F7FC),
-      body: FutureBuilder(
+      body: FutureBuilder>(
         future: _profileFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -244,7 +370,21 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(20),
-                child: Text('Không tải được hồ sơ: ${snapshot.error}'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Không tải được hồ sơ: ${snapshot.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _refreshProfile,
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Thử lại'),
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -257,271 +397,326 @@ class _DriverProfilePageState extends State<DriverProfilePage> {
           final avatarUrl = profile['avatar_url']?.toString();
           final driverCode = driver['driver_code']?.toString() ?? 'TX-DRIVER';
           final licenseNumber = driver['license_number']?.toString() ?? 'Chưa cập nhật';
-          final licenseExpiry = driver['license_expiry']?.toString() ?? '--';
+          final rawLicenseExpiry = driver['license_expiry']?.toString();
+          final formattedExpiry = _formatDate(rawLicenseExpiry);
+          final badge = _licenseBadge(rawLicenseExpiry);
 
           final initials = fullName.trim().isNotEmpty
               ? fullName.trim().split(' ').last[0].toUpperCase()
               : 'T';
 
-          return CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.topCenter,
-                  children: [
-                    Container(
-                      height: 205,
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(20, 52, 20, 20),
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Hồ sơ tài xế',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                            ),
+          return RefreshIndicator(
+            onRefresh: _refreshProfile,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.topCenter,
+                    children: [
+                      Container(
+                        height: 205,
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(20, 52, 20, 20),
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [Color(0xFF1E3A8A), Color(0xFF2563EB)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFACC15),
-                              borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Hồ sơ tài xế',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                            child: Row(
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFACC15),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.directions_bus_rounded,
+                                      size: 16, color: Color(0xFF1E3A8A)),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    driverCode,
+                                    style: const TextStyle(
+                                      color: Color(0xFF1E3A8A),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(16, 125, 16, 0),
+                        padding: const EdgeInsets.fromLTRB(20, 54, 20, 22),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: const Color(0xFFDCE6F7)),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFF1E3A8A).withValues(alpha: 0.08),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Text(
+                              fullName,
+                              style: const TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F172A),
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                const Icon(Icons.directions_bus_rounded,
-                                    size: 16, color: Color(0xFF1E3A8A)),
+                                const Icon(Icons.email_outlined,
+                                    size: 15, color: Color(0xFF64748B)),
                                 const SizedBox(width: 6),
-                                Text(
-                                  driverCode,
-                                  style: const TextStyle(
-                                    color: Color(0xFF1E3A8A),
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 12.5,
+                                Flexible(
+                                  child: Text(
+                                    email,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.fromLTRB(16, 125, 16, 0),
-                      padding: const EdgeInsets.fromLTRB(20, 54, 20, 22),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: const Color(0xFFDCE6F7)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF1E3A8A).withValues(alpha: 0.08),
-                            blurRadius: 20,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Text(
-                            fullName,
-                            style: const TextStyle(
-                              fontSize: 21,
-                              fontWeight: FontWeight.w800,
-                              color: Color(0xFF0F172A),
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.email_outlined,
-                                  size: 15, color: Color(0xFF64748B)),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  email,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    color: Color(0xFF64748B),
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEFF6FF),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: const Color(0xFFBFDBFE)),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.phone_rounded,
+                                      size: 16, color: Color(0xFF1D4ED8)),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    phone,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF1D4ED8),
+                                      fontSize: 14,
+                                    ),
                                   ),
-                                  overflow: TextOverflow.ellipsis,
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        top: 82,
+                        child: GestureDetector(
+                          onTap: _pickAndUploadAvatar,
+                          child: Stack(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.14),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: CircleAvatar(
+                                  radius: 40,
+                                  backgroundColor: const Color(0xFFFEF08A),
+                                  backgroundImage: (avatarUrl != null && avatarUrl.isNotEmpty)
+                                      ? NetworkImage(avatarUrl)
+                                      : null,
+                                  child: _isUploadingAvatar
+                                      ? const CircularProgressIndicator(strokeWidth: 2.5)
+                                      : (avatarUrl == null || avatarUrl.isEmpty)
+                                          ? Text(
+                                              initials,
+                                              style: const TextStyle(
+                                                fontSize: 30,
+                                                fontWeight: FontWeight.w800,
+                                                color: Color(0xFF1E3A8A),
+                                              ),
+                                            )
+                                          : null,
+                                ),
+                              ),
+                              Positioned(
+                                right: 2,
+                                bottom: 2,
+                                child: Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1D4ED8),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: Colors.white, width: 2),
+                                  ),
+                                  child: const Icon(
+                                    Icons.camera_alt_rounded,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
-                          const SizedBox(height: 14),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: const Color(0xFFBFDBFE)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.phone_rounded,
-                                    size: 16, color: Color(0xFF1D4ED8)),
-                                const SizedBox(width: 8),
-                                Text(
-                                  phone,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF1D4ED8),
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      top: 82,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF1E3A8A).withValues(alpha: 0.14),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: CircleAvatar(
-                          radius: 40,
-                          backgroundColor: const Color(0xFFFEF08A),
-                          backgroundImage: (avatarUrl != null && avatarUrl.isNotEmpty)
-                              ? NetworkImage(avatarUrl)
-                              : null,
-                          child: (avatarUrl == null || avatarUrl.isEmpty)
-                              ? Text(
-                                  initials,
-                                  style: const TextStyle(
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w800,
-                                    color: Color(0xFF1E3A8A),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFFDCE6F7)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Row(
-                          children: [
-                            Icon(Icons.badge_rounded, color: Color(0xFF1D4ED8), size: 20),
-                            SizedBox(width: 8),
-                            Text(
-                              'Thông tin giấy phép lái xe',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 15,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 22),
-                        _infoRow('Mã tài xế', driverCode),
-                        const SizedBox(height: 10),
-                        _infoRow('Số GPLX', licenseNumber),
-                        const SizedBox(height: 10),
-                        _infoRow('Ngày hết hạn', licenseExpiry),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
-                  child: Column(
-                    children: [
-                      _menuTile(
-                        icon: Icons.edit_rounded,
-                        iconBg: const Color(0xFFEFF6FF),
-                        iconColor: const Color(0xFF1D4ED8),
-                        title: 'Cập nhật thông tin cá nhân',
-                        subtitle: 'Chỉnh sửa họ tên, số điện thoại',
-                        onTap: () => _showEditProfileSheet(profile),
-                      ),
-                      const SizedBox(height: 12),
-                      _menuTile(
-                        icon: Icons.lock_reset_rounded,
-                        iconBg: const Color(0xFFFEF9C3),
-                        iconColor: const Color(0xFFB45309),
-                        title: 'Đổi mật khẩu',
-                        subtitle: 'Cập nhật mật khẩu bảo mật tài khoản',
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const ChangePasswordPage()),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFFDC2626),
-                            backgroundColor: const Color(0xFFFEF2F2),
-                            side: const BorderSide(color: Color(0xFFFECACA)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          onPressed: _confirmLogout,
-                          icon: const Icon(Icons.logout_rounded),
-                          label: const Text(
-                            'Đăng xuất tài khoản',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                           ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFDCE6F7)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(Icons.badge_rounded,
+                                      color: Color(0xFF1D4ED8), size: 20),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Thông tin giấy phép lái xe',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: badge.bg,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  badge.label,
+                                  style: TextStyle(
+                                    color: badge.fg,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Divider(height: 22),
+                          _infoRow('Mã tài xế', driverCode),
+                          const SizedBox(height: 10),
+                          _infoRow('Số GPLX', licenseNumber),
+                          const SizedBox(height: 10),
+                          _infoRow('Ngày hết hạn', formattedExpiry),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+                    child: Column(
+                      children: [
+                        _menuTile(
+                          icon: Icons.edit_rounded,
+                          iconBg: const Color(0xFFEFF6FF),
+                          iconColor: const Color(0xFF1D4ED8),
+                          title: 'Cập nhật thông tin cá nhân',
+                          subtitle: 'Chỉnh sửa họ tên, số điện thoại',
+                          onTap: () => _showEditProfileSheet(profile),
+                        ),
+                        const SizedBox(height: 12),
+                        _menuTile(
+                          icon: Icons.lock_reset_rounded,
+                          iconBg: const Color(0xFFFEF9C3),
+                          iconColor: const Color(0xFFB45309),
+                          title: 'Đổi mật khẩu',
+                          subtitle: 'Cập nhật mật khẩu bảo mật tài khoản',
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const ChangePasswordPage()),
+                            );
+                          },
+                        ),
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFFDC2626),
+                              backgroundColor: const Color(0xFFFEF2F2),
+                              side: const BorderSide(color: Color(0xFFFECACA)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            onPressed: _confirmLogout,
+                            icon: const Icon(Icons.logout_rounded),
+                            label: const Text(
+                              'Đăng xuất tài khoản',
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
