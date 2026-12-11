@@ -6,6 +6,7 @@ import App from './App'
 import { AuthProvider } from './features/auth/AuthProvider'
 import { queryClient } from './lib/queryClient'
 import './index.css'
+import 'leaflet/dist/leaflet.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

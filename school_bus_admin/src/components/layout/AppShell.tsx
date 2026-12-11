@@ -70,10 +70,11 @@ export function AppShell() {
     n.to === '/alerts' ? { ...n, badge: openAlerts } : n,
   )
 
-  return (
-    <div className="flex min-h-screen w-full bg-[#F3F6FC] text-[#0F172A]">
-      {/* ===== THANH BÊN (SIDEBAR) ===== */}
-      <aside className="sticky top-0 hidden h-screen w-[252px] shrink-0 flex-col gap-6 bg-[#0F2150] px-4 py-5 text-white lg:flex">
+return (
+    // 1. Khóa cứng chiều cao bằng đúng màn hình (h-screen) và chặn cuộn trang ngoài (overflow-hidden)
+    <div className="flex h-screen w-full overflow-hidden bg-[#F3F6FC] text-[#0F172A]">
+      {/* ===== THANH BÊN (SIDEBAR CỐ ĐỊNH) ===== */}
+      <aside className="flex h-full w-[252px] shrink-0 flex-col gap-6 bg-[#0F2150] px-4 py-5 text-white">
         <div className="flex items-center gap-3 px-2">
           <span className="grid size-10 place-items-center rounded-xl bg-[#FACC15] text-[#0F172A]">
             <Bus className="size-5 stroke-[2.2]" />
@@ -130,9 +131,9 @@ export function AppShell() {
         </div>
       </aside>
 
-      {/* ===== PHẦN BÊN PHẢI ===== */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-end gap-3 px-6 pt-5 lg:px-8">
+      {/* ===== PHẦN BÊN PHẢI (CUỘN ĐỘC LẬP) ===== */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+        <header className="flex shrink-0 items-center justify-end gap-3 px-6 pt-5 lg:px-8">
           <label className="flex h-11 w-full max-w-[340px] items-center gap-2.5 rounded-2xl bg-white px-4 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.12)]">
             <Search className="size-4 shrink-0 text-[#64748B]" />
             <input

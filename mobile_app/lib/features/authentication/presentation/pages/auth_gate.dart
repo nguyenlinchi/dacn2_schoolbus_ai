@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mobile_app/features/home/presentation/parent/parent_shell.dart';
+import 'package:mobile_app/features/home/presentation/pages/parent/parent_shell.dart';
 
 import '../providers/auth_providers.dart';
 import '../../domain/entities/app_user.dart';

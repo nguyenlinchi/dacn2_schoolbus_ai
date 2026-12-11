@@ -25,6 +25,25 @@ class TeacherTrip {
     required this.attendedStudents,
   });
 
+  TeacherTrip copyWith({
+    int? totalStudents,
+    int? attendedStudents,
+  }) {
+    return TeacherTrip(
+      tripId: tripId,
+      tripDate: tripDate,
+      tripType: tripType,
+      startAt: startAt,
+      endAt: endAt,
+      status: status,
+      routeCode: routeCode,
+      routeName: routeName,
+      licensePlate: licensePlate,
+      totalStudents: totalStudents ?? this.totalStudents,
+      attendedStudents: attendedStudents ?? this.attendedStudents,
+    );
+  }
+
   bool get isInProgress => status == 'IN_PROGRESS';
   bool get isScheduled => status == 'SCHEDULED';
 

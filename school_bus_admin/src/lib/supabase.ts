@@ -9,4 +9,14 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     autoRefreshToken: true,
   },
+})
+
+  // Client phụ chỉ dùng để tạo tài khoản nhân sự mới mà không ghi đè session của Admin
+  export const supabaseSignupClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      storageKey: 'sb-signup-helper-token',
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
 });
