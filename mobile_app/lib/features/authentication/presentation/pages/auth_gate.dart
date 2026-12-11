@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile_app/features/home/presentation/parent/parent_shell.dart';
 
 import '../providers/auth_providers.dart';
 import '../../domain/entities/app_user.dart';
@@ -9,6 +10,7 @@ import 'login_page.dart';
 import 'package:mobile_app/features/authentication/presentation/pages/admin_home_page.dart';
 import 'package:mobile_app/features/authentication/presentation/pages/driver_home_page.dart';
 import 'package:mobile_app/features/authentication/presentation/pages/parent_home_page.dart';
+import 'package:mobile_app/features/home/presentation/driver/driver_shell.dart';
 
 // Gọi TeacherShell thay vì TeacherHomePage trực tiếp
 import 'package:mobile_app/features/home/presentation/teacher/layouts/teacher_shell.dart';
@@ -107,10 +109,10 @@ class AuthGate extends ConsumerWidget {
     return _withChatbot(TeacherShell(user: user), 'giáo viên');
 
   case UserRole.driver:
-    return _withChatbot(DriverHomePage(user: user), 'tài xế');
+    return _withChatbot(const DriverShell(), 'tài xế');
 
   case UserRole.parent:
-    return _withChatbot(ParentHomePage(user: user), 'phụ huynh');
+    return _withChatbot(ParentShell(), 'phụ huynh');
 }
       },
     );
